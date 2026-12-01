@@ -65,15 +65,16 @@ export function filterOrdersByDate(
   const now = new Date();
 
   return orders.filter((o) => {
-    const d = new Date(o.createdAt);
-    const dateStr = o.createdAt.slice(0, 10);
+    const iso = o.createdAt ?? "";
+    const d = new Date(iso);
+    const dateStr = iso.slice(0, 10);
 
     switch (preset) {
       case "today":
-        return isToday(o.createdAt);
+        return iso ? isToday(iso) : false;
 
       case "yesterday":
-        return isYesterday(o.createdAt);
+        return iso ? isYesterday(iso) : false;
 
       case "week": {
         // Start of current week (Monday)
@@ -194,7 +195,7 @@ export function calculateCombinedStats(
 
 /** Calculate Section 3: Today's Overall Report */
 export function calculateTodayOverallReport(orders: Order[]): TodayOverallReport {
-  const todayOrders = orders.filter((o) => isToday(o.createdAt));
+  const todayOrders = orders.filter((o) => (o.createdAt ? isToday(o.createdAt) : false));
   const todayCompleted = todayOrders.filter((o) => o.status === "COMPLETED");
 
   const totalSalesToday = todayCompleted.reduce((sum, o) => sum + o.total, 0);

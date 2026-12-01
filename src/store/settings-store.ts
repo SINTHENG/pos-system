@@ -26,7 +26,7 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       settings: {
-        storeName: "Modern Mart",
+        storeName: "ITE Mart",
         logoUrl: "",
         address: "St. 51, Phnom Penh, Cambodia",
         phone: "+855 23 123 456",

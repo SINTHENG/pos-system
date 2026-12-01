@@ -27,16 +27,16 @@ export default function OrdersPage() {
   const [printing, setPrinting] = useState<Order | null>(null);
   const [changing, setChanging] = useState<{ order: Order; to: "CANCELLED" | "REFUNDED" } | null>(null);
 
-  const customerOf = (id?: string) => customers.items.find((c) => c.id === id);
+  const customerOf = (id?: string) => customers.items.find((c) => String(c.id) === String(id));
 
   const rows = [...orders.items]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
     .filter(
       (o) =>
         (!status || o.status === status) &&
         (!payment || o.paymentStatus === payment) &&
         (!staff || o.cashierId === staff) &&
-        (!date || o.createdAt.slice(0, 10) === date)
+        (!date || (o.createdAt ?? "").slice(0, 10) === date)
     );
 
   const columns: Column<Order>[] = [
@@ -77,11 +77,16 @@ export default function OrdersPage() {
     },
     { key: "createdAt", header: "Date", sortValue: (o) => o.createdAt, render: (o) => formatDate(o.createdAt) },
     { key: "customer", header: "Customer", render: (o) => customerOf(o.customerId)?.name ?? "Walk-in" },
-    { key: "items", header: "Items", render: (o) => o.items.reduce((s, i) => s + i.quantity, 0) },
+    { key: "items", header: "Items", render: (o) => (o.items ?? []).reduce((s, i) => s + i.quantity, 0) },
     { key: "payment", header: "Payment", render: (o) => o.paymentMethod },
     { key: "paymentStatus", header: "Paid?", render: (o) => <StatusBadge status={o.paymentStatus} /> },
     { key: "status", header: "Status", render: (o) => <StatusBadge status={o.status} /> },
-    { key: "total", header: "Total", sortValue: (o) => o.total, render: (o) => formatCurrency(o.total) },
+    {
+      key: "total",
+      header: "Total",
+      sortValue: (o) => o.totalAmount ?? o.total ?? 0,
+      render: (o) => formatCurrency(o.totalAmount ?? o.total ?? 0),
+    },
     {
       key: "actions",
       header: "",

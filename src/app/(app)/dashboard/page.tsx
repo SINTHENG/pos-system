@@ -120,14 +120,14 @@ export default function DashboardPage() {
   }, [orders.items, products.items, categories.items]);
 
   const activities = useMemo(() => {
-    const names = new Map(products.items.map((p) => [p.id, p.name]));
+    const names = new Map(products.items.map((p) => [String(p.id), p.name]));
     const fromOrders = data.recent.slice(0, 4).map((o) => ({
       at: o.createdAt ?? "",
-      text: `Order ${o.orderNumber ?? o.id} by ${o.cashierName ?? "Staff"} (${o.status.toLowerCase()}) - ${formatCurrency(o.total)}`,
+      text: `Order ${o.orderNumber ?? o.id} by ${o.cashierName ?? "Staff"} (${(o.status ?? "COMPLETED").toLowerCase()}) - ${formatCurrency(o.totalAmount ?? o.total ?? 0)}`,
     }));
     const fromStock = movements.items.slice(0, 4).map((m) => ({
       at: m.createdAt ?? "",
-      text: `Stock ${m.type.toLowerCase()}: ${m.quantity} x ${names.get(m.productId) ?? m.productId}`,
+      text: `Stock ${(m.type ?? "ADJUSTMENT").toLowerCase()}: ${m.quantity} x ${names.get(String(m.productId)) ?? m.productId}`,
     }));
     return [...fromOrders, ...fromStock].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "")).slice(0, 6);
   }, [data.recent, movements.items, products.items]);

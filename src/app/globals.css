@@ -91,18 +91,44 @@ body {
   border-color: #334155;
 }
 
+/* Keep thermal receipt strictly black text on crisp white paper even in night mode */
+.dark .receipt-paper {
+  background-color: #ffffff;
+  color: #000000;
+}
+
 @media print {
+  @page {
+    margin: 4mm;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
   body * {
     visibility: hidden;
+  }
+  .no-print {
+    display: none !important;
   }
   .print-area,
   .print-area * {
     visibility: visible;
   }
   .print-area {
-    position: absolute;
+    position: fixed;
     left: 0;
     top: 0;
-    width: 100%;
+    width: 80mm;
+    max-width: 100%;
+    margin: 0;
+    padding: 8px;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
   }
 }

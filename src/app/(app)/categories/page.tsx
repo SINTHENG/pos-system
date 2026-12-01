@@ -50,7 +50,7 @@ export default function CategoriesPage() {
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Category | null>(null);
 
-  const count = (id: string) => products.items.filter((p) => p.categoryId === id).length;
+  const count = (id: string) => products.items.filter((p) => String(p.categoryId) === String(id)).length;
 
   const columns: Column<Category>[] = [
     { key: "name", header: "Name", sortValue: (c) => c.name, render: (c) => <span className="font-medium">{c.name}</span> },

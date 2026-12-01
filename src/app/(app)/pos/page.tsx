@@ -22,9 +22,11 @@ import { Input, Select } from "@/components/ui/fields";
 import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/dialogs/confirm-dialog";
 import { ProductImage } from "@/components/products/product-image";
+import { BakongQrModal } from "@/components/pos/bakong-qr-modal";
 import { ReceiptModal } from "@/components/pos/receipt-modal";
 import { ShiftModal } from "@/components/shifts/shift-modal";
 import { useResource } from "@/hooks/use-resource";
+import { apiClient, localApiClient, USE_MOCK } from "@/lib/api-client";
 import { categoryService, customerService, orderService, productService, stockMovementService } from "@/services";
 import { computeTotals, useCartStore } from "@/store/cart-store";
 import { useSettingsStore } from "@/store/settings-store";
@@ -58,13 +60,23 @@ export default function PosPage() {
   const [shiftModalMode, setShiftModalMode] = useState<"open" | "close" | "switch" | null>(null);
   const [quickStaffModal, setQuickStaffModal] = useState(false);
   const [cashTendered, setCashTendered] = useState<string>("");
+  const [pendingQrOrder, setPendingQrOrder] = useState<{
+    order: Order;
+    orderId: string | number;
+    qrPayload: string;
+    totalAmount: number;
+    staffName: string;
+  } | null>(null);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return products.items.filter(
       (p) =>
-        (!category || p.categoryId === category) &&
-        (!q || p.name.toLowerCase().includes(q) || p.barcode.includes(q) || p.sku.toLowerCase().includes(q)),
+        (!category || String(p.categoryId) === String(category)) &&
+        (!q ||
+          p.name.toLowerCase().includes(q) ||
+          (p.barcode ?? "").includes(q) ||
+          (p.sku ?? "").toLowerCase().includes(q)),
     );
   }, [products.items, query, category]);
 
@@ -144,55 +156,13 @@ export default function PosPage() {
     await executeSale(currentShift.staffId, currentShift.staffName, currentShift.id);
   }
 
-  async function executeSale(staffId: string, staffName: string, shiftId: string) {
-    setProcessing(true);
+  async function finalizeCompletedOrder(completedOrder: Order, staffName: string, updateLocalStock: boolean) {
+    // Update active shift stats in shift store
+    recordOrderToShift(completedOrder.total);
 
-    try {
-      const now = new Date().toISOString();
-      // Continuous global order sequence shared across all staff & shifts
-      const { nextSequence, orderNumber, id: generatedId } = getNextOrderSequence(orders.items);
-
-      const orderPayload = {
-        id: generatedId,
-        orderNumber,
-        customerId: cart.customerId || "cus_1",
-        cashierId: staffId,
-        cashierName: staffName,
-        shiftId: shiftId,
-        items: cart.lines.map((l) => ({
-          productId: l.product.id,
-          name: l.product.name,
-          price: l.product.sellingPrice,
-          quantity: l.quantity,
-        })),
-        ...totals,
-        paymentMethod: cart.paymentMethod,
-        paymentStatus: "PAID" as const,
-        status: "COMPLETED" as const,
-        createdAt: now,
-      };
-
-      let completedOrder: Order;
-      try {
-        completedOrder = await orderService.create(orderPayload);
-      } catch (apiError) {
-        console.warn("API create order failed, using local order record:", apiError);
-        // Resilient fallback so the cashier's checkout never fails
-        completedOrder = {
-          ...orderPayload,
-          sequenceNumber: nextSequence,
-        };
-      }
-
-      // Ensure local order has orderNumber & cashier details
-      completedOrder.orderNumber = orderNumber;
-      completedOrder.sequenceNumber = nextSequence;
-      completedOrder.cashierName = staffName;
-
-      // Update active shift stats in shift store
-      recordOrderToShift(totals.total);
-
-      // Deduct stock and record movements safely (auxiliary logging never breaks customer sale)
+    // In mock mode, deduct stock and record movements locally; Spring Boot backend handles stock deduction on POST /orders
+    if (updateLocalStock) {
+      const now = completedOrder.createdAt || new Date().toISOString();
       try {
         await Promise.all(
           cart.lines.flatMap((l) => [
@@ -209,15 +179,131 @@ export default function PosPage() {
       } catch (stockErr) {
         console.warn("Stock update warning:", stockErr);
       }
+    }
 
-      // Refresh product stock and order list in background
-      void products.reload();
-      void orders.reload();
+    // If Spring Boot handles POST /orders but doesn't expose GET /orders yet,
+    // mirror the completed order to /api/orders so Orders & Dashboard show it immediately.
+    if (!USE_MOCK && !updateLocalStock) {
+      try {
+        await apiClient.get("/orders");
+      } catch {
+        try {
+          await localApiClient.post("/orders", completedOrder);
+        } catch (syncErr) {
+          console.warn("Order mirror warning:", syncErr);
+        }
+      }
+    }
 
-      cart.clear();
-      setCashTendered("");
-      setReceipt(completedOrder);
-      toast.success(`Sale ${orderNumber} (${completedOrder.id}) completed by ${staffName}`);
+    // Refresh product stock and order list in background
+    void products.reload();
+    void orders.reload();
+
+    cart.clear();
+    setCashTendered("");
+    setReceipt(completedOrder);
+    toast.success(`Sale ${completedOrder.orderNumber ?? completedOrder.id} completed by ${staffName}`);
+  }
+
+  async function executeSale(staffId: string, staffName: string, shiftId: string) {
+    setProcessing(true);
+
+    try {
+      const now = new Date().toISOString();
+      // Continuous global order sequence shared across all staff & shifts
+      const { nextSequence, orderNumber, id: generatedId } = getNextOrderSequence(orders.items);
+
+      const matchedCustomer = customers.items.find((c) => String(c.id) === String(cart.customerId));
+      const isNumericId = (v: unknown) => /^\d+$/.test(String(v));
+      const orderInput: Omit<Order, "id"> = {
+        orderNumber,
+        ...(matchedCustomer && isNumericId(matchedCustomer.id) ? { customerId: matchedCustomer.id } : {}),
+        cashierId: staffId,
+        cashierName: staffName,
+        shiftId,
+        items: cart.lines.map((l) => ({
+          productId: isNumericId(l.product.id) ? (Number(l.product.id) as unknown as string) : l.product.id,
+          name: l.product.name,
+          price: l.product.sellingPrice,
+          quantity: l.quantity,
+        })),
+        ...totals,
+        paymentMethod: cart.paymentMethod,
+        paymentStatus: cart.paymentMethod === "QR" && !USE_MOCK ? "UNPAID" : "PAID",
+        status: cart.paymentMethod === "QR" && !USE_MOCK ? "PENDING" : "COMPLETED",
+        createdAt: now,
+      };
+
+      let createdFromApi: Order | null = null;
+      let usedFallback = false;
+      try {
+        createdFromApi = await orderService.create(
+          USE_MOCK ? ({ ...orderInput, id: generatedId } as Omit<Order, "id">) : orderInput,
+        );
+      } catch (apiError) {
+        if (!USE_MOCK) {
+          // Retry with minimal Spring Boot payload (`items` + `paymentMethod`)
+          try {
+            const minimalPayload = {
+              items: cart.lines.map((l) => ({
+                productId: isNumericId(l.product.id) ? Number(l.product.id) : l.product.id,
+                quantity: l.quantity,
+              })),
+              paymentMethod: cart.paymentMethod,
+            };
+            createdFromApi = await orderService.create(minimalPayload as unknown as Omit<Order, "id">);
+          } catch (retryErr) {
+            console.warn("API create order failed:", retryErr);
+            const status = (retryErr as { status?: number })?.status;
+            if (status) {
+              throw retryErr;
+            }
+            usedFallback = true;
+          }
+        } else {
+          console.warn("API create order failed, using local order record:", apiError);
+          usedFallback = true;
+        }
+      }
+
+      const resolvedOrderId = createdFromApi?.orderId ?? createdFromApi?.id ?? generatedId;
+      const resolvedTotal = Number(createdFromApi?.totalAmount ?? createdFromApi?.total ?? totals.total);
+      const paidAmount =
+        cart.paymentMethod === "CASH" && tenderedNum > resolvedTotal
+          ? +tenderedNum.toFixed(2)
+          : resolvedTotal;
+      const changeAmount =
+        cart.paymentMethod === "CASH" && paidAmount > resolvedTotal
+          ? +(paidAmount - resolvedTotal).toFixed(2)
+          : 0;
+
+      const normalizedOrder: Order = {
+        ...orderInput,
+        ...createdFromApi,
+        id: String(resolvedOrderId),
+        orderId: resolvedOrderId,
+        orderNumber: createdFromApi?.orderNumber ?? orderNumber,
+        sequenceNumber: createdFromApi?.sequenceNumber ?? nextSequence,
+        cashierName: createdFromApi?.cashierName ?? staffName,
+        items: createdFromApi?.items && createdFromApi.items.length > 0 ? createdFromApi.items : orderInput.items,
+        total: resolvedTotal,
+        amountPaid: createdFromApi?.amountPaid ?? paidAmount,
+        changeAmount: createdFromApi?.changeAmount ?? changeAmount,
+      };
+
+      // If Spring Boot returned a Bakong QR payload, open the KHQR modal & poll every 3s
+      if (cart.paymentMethod === "QR" && createdFromApi?.bakongQrPayload) {
+        setPendingQrOrder({
+          order: normalizedOrder,
+          orderId: resolvedOrderId,
+          qrPayload: createdFromApi.bakongQrPayload,
+          totalAmount: resolvedTotal,
+          staffName,
+        });
+        return;
+      }
+
+      await finalizeCompletedOrder(normalizedOrder, staffName, USE_MOCK || usedFallback);
     } catch (e) {
       console.error("Complete sale error:", e);
       toast.error((e as { message?: string })?.message ?? "Failed to complete sale");
@@ -530,9 +616,11 @@ export default function PosPage() {
 
             {/* QR CODE PAYMENT */}
             {cart.paymentMethod === "QR" && cart.lines.length > 0 && (
-              <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-border p-3 text-xs text-muted">
-                <QrCode size={64} className="text-foreground" />
-                Scan to pay {money(totals.total)}
+              <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/60 p-2.5 text-xs text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200">
+                <QrCode size={22} className="shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>
+                  Click checkout to generate the Bakong KHQR code for <strong>{money(totals.total)}</strong>.
+                </span>
               </div>
             )}
 
@@ -629,7 +717,35 @@ export default function PosPage() {
         onCancel={() => setConfirmClear(false)}
       />
 
-      <ReceiptModal order={receipt} customer={customers.items.find((c) => c.id === receipt?.customerId)} onClose={() => setReceipt(null)} />
+      <BakongQrModal
+        open={pendingQrOrder !== null}
+        orderId={pendingQrOrder?.orderId ?? ""}
+        orderNumber={pendingQrOrder?.order.orderNumber}
+        qrPayload={pendingQrOrder?.qrPayload ?? ""}
+        totalAmount={pendingQrOrder?.totalAmount ?? 0}
+        currency={settings.currency}
+        onPaid={() => {
+          if (!pendingQrOrder) return;
+          const completed: Order = {
+            ...pendingQrOrder.order,
+            paymentStatus: "PAID",
+            status: "COMPLETED",
+          };
+          const staffName = pendingQrOrder.staffName;
+          setPendingQrOrder(null);
+          void finalizeCompletedOrder(completed, staffName, false);
+        }}
+        onCancel={() => {
+          setPendingQrOrder(null);
+          toast.info("QR payment cancelled");
+        }}
+      />
+
+      <ReceiptModal
+        order={receipt}
+        customer={customers.items.find((c) => String(c.id) === String(receipt?.customerId))}
+        onClose={() => setReceipt(null)}
+      />
 
       <ShiftModal
         open={shiftModalMode !== null}

@@ -31,9 +31,24 @@ const schema = z.object({
 type V = z.infer<typeof schema>;
 
 const SAMPLE: Order = {
-  id: "ORD-SAMPLE", cashierId: "x", paymentMethod: "CASH", paymentStatus: "PAID", status: "COMPLETED", createdAt: new Date().toISOString(),
-  items: [{ productId: "a", name: "Iced Latte", price: 3.5, quantity: 2 }, { productId: "b", name: "Croissant", price: 2.5, quantity: 1 }],
-  subtotal: 9.5, discount: 0, tax: 0.95, total: 10.45,
+  id: "ORD-001",
+  orderNumber: "#001",
+  cashierId: "staff_1",
+  cashierName: "Staff 1",
+  paymentMethod: "CASH",
+  paymentStatus: "PAID",
+  status: "COMPLETED",
+  createdAt: new Date().toISOString(),
+  items: [
+    { productId: "a", name: "Iced Latte", price: 3.5, quantity: 2 },
+    { productId: "b", name: "Croissant", price: 2.5, quantity: 1 },
+  ],
+  subtotal: 9.5,
+  discount: 0,
+  tax: 0.95,
+  total: 10.45,
+  amountPaid: 15,
+  changeAmount: 4.55,
 };
 
 export default function SettingsPage() {

@@ -1,4 +1,5 @@
 import { createCrudService } from "./crud-service";
+import { apiClient, toApiError, USE_MOCK } from "@/lib/api-client";
 import {
   mockCategories,
   mockCustomers,
@@ -11,6 +12,7 @@ import {
   mockSuppliers,
 } from "@/lib/mock-data";
 import type {
+  BakongPaymentStatusResponse,
   Category,
   Customer,
   Employee,
@@ -35,3 +37,17 @@ export const stockMovementService = createCrudService<StockMovement>(
   mockStockMovements,
   "mov",
 );
+
+export const paymentService = {
+  async checkBakongStatus(orderId: string | number): Promise<BakongPaymentStatusResponse> {
+    if (USE_MOCK) {
+      return { paid: true, status: "PAID" };
+    }
+    try {
+      const res = await apiClient.post<BakongPaymentStatusResponse>(`/payments/bakong/status/${orderId}`);
+      return res.data;
+    } catch (e) {
+      throw toApiError(e);
+    }
+  },
+};

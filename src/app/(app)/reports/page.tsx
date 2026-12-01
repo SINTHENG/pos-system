@@ -56,7 +56,7 @@ export default function ReportsPage() {
       });
       return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([period, v]) => ({ period, orders: v.orders, revenue: +v.revenue.toFixed(2) }));
     };
-    const costOf = new Map(products.items.map((p) => [p.id, p.purchasePrice]));
+    const costOf = new Map(products.items.map((p) => [String(p.id), p.purchasePrice]));
 
     switch (report) {
       case "daily": case "weekly": case "monthly": case "yearly": {

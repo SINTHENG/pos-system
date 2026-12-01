@@ -18,9 +18,9 @@ export function ReceiptModal({
 }) {
   const settings = useSettingsStore((s) => s.settings);
   return (
-    <Modal open={!!order} onClose={onClose} title="Receipt" className="max-w-sm">
+    <Modal open={!!order} onClose={onClose} title="Receipt Preview" className="max-w-sm">
       {order && <Receipt order={order} customer={customer} settings={settings} />}
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="no-print mt-4 flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>Close</Button>
         <Button onClick={() => window.print()}><Printer size={16} /> Print</Button>
       </div>

@@ -30,9 +30,9 @@ export default function ProductsPage() {
     typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("q") ?? ""),
   );
 
-  const catName = (id: string) => categories.items.find((c) => c.id === id)?.name ?? "-";
+  const catName = (id: string) => categories.items.find((c) => String(c.id) === String(id))?.name ?? "-";
   const rows = products.items.filter(
-    (p) => (!category || p.categoryId === category) && (!stock || stockStatus(p) === stock),
+    (p) => (!category || String(p.categoryId) === String(category)) && (!stock || stockStatus(p) === stock),
   );
 
   const columns: Column<Product>[] = [

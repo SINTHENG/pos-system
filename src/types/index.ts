@@ -93,6 +93,7 @@ export interface OrderItem {
 
 export interface Order {
   id: string;
+  orderId?: string | number;
   orderNumber?: string;
   sequenceNumber?: number;
   customerId?: string;
@@ -104,10 +105,21 @@ export interface Order {
   discount: number;
   tax: number;
   total: number;
+  totalAmount?: number;
+  amountPaid?: number;
+  changeAmount?: number;
+  bakongQrPayload?: string;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   status: OrderStatus;
   createdAt: string;
+}
+
+export interface BakongPaymentStatusResponse {
+  paid: boolean;
+  isPaid?: boolean;
+  status?: string;
+  message?: string;
 }
 
 export type StockMovementType = "IN" | "OUT" | "ADJUSTMENT" | "SALE";

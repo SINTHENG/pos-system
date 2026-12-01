@@ -31,7 +31,7 @@ export default function InventoryPage() {
 
   const out = products.items.filter((p) => stockStatus(p) === "OUT");
   const low = products.items.filter((p) => stockStatus(p) === "LOW");
-  const nameOf = (id: string) => products.items.find((p) => p.id === id)?.name ?? id;
+  const nameOf = (id: string) => products.items.find((p) => String(p.id) === String(id))?.name ?? id;
 
   const stockColumns: Column<Product>[] = [
     { key: "name", header: "Product", sortValue: (p) => p.name, render: (p) => <span className="font-medium">{p.name}</span> },
